@@ -1,0 +1,97 @@
+name: Money Opportunity Radar
+on:
+  schedule:
+    - cron: '17 9 * * 0'
+      timezone: 'America/Chicago'
+    - cron: '17 8 * * *'
+      timezone: 'America/Chicago'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Operation
+        type: choice
+        options: [telegram-test, dry-run, publish, expiry]
+        default: telegram-test
+permissions:
+  contents: read
+concurrency:
+  group: money-opportunity-radar-main
+  cancel-in-progress: false
+jobs:
+  radar:
+    if: github.ref == 'refs/heads/main' && github.repository == 'manxeon31/money-opportunity-radar' && (github.event_name == 'workflow_dispatch' || vars.RADAR_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Select mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          SELECTED: ${{ inputs.mode }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            mode="$SELECTED"
+          elif [ "$SCHEDULE" = '17 9 * * 0' ]; then
+            mode=publish
+          else
+            mode=expiry
+          fi
+          echo "value=$mode" >> "$GITHUB_OUTPUT"
+      - name: Offline tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Telegram test
+        if: steps.mode.outputs.value == 'telegram-test'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 radar.py test
+      - name: Research and verify
+        if: steps.mode.outputs.value == 'publish' || steps.mode.outputs.value == 'dry-run'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          BENCHMARK_APY: ${{ vars.BENCHMARK_APY }}
+          MODE: ${{ steps.mode.outputs.value }}
+        run: |
+          if [ "$MODE" = publish ]; then python3 radar.py scan; else python3 radar.py dry-run; fi
+      - name: Publish dashboard and historical snapshot
+        if: steps.mode.outputs.value == 'publish'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/active.json data/history/ DASHBOARD.md docs/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Money Opportunity Radar snapshot"
+            git push origin HEAD:main
+          fi
+      - name: Publish dated report if missing
+        if: steps.mode.outputs.value == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(python3 -c 'import json; print(json.load(open("data/active.json"))["date"])')
+          title="[Money Opportunity Radar] $day | Weekly scan"
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" --jq ".[] | select(.title == \"$title\" and (has(\"pull_request\") | not)) | .number")
+          if [ -z "$existing" ]; then
+            gh issue create --title "$title" --body-file DASHBOARD.md
+          fi
+      - name: Send report or expiration alert
+        if: steps.mode.outputs.value == 'publish' || steps.mode.outputs.value == 'expiry'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODE: ${{ steps.mode.outputs.value }}
+        run: |
+          if [ "$MODE" = publish ]; then python3 radar.py notify; else python3 radar.py expiry; fi
+      - name: Report failure to Telegram
+        if: failure() && steps.mode.outputs.value != 'telegram-test' && steps.mode.outputs.value != 'dry-run'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 -c 'from radar import telegram, URL; telegram("Money Opportunity Radar workflow failed. Inspect "+URL+"/actions")'
