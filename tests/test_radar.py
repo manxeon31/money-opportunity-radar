@@ -1,6 +1,6 @@
 import datetime as dt
 import unittest
-from radar import economics, validate, source, FIELDS
+from radar import economics, validate, source, FIELDS, notification_messages
 
 class RadarTests(unittest.TestCase):
     def offer(self):
@@ -28,4 +28,24 @@ class RadarTests(unittest.TestCase):
     def test_reject_unsafe_url(self):
         for url in ["http://example.org","https://user:pass@example.org","javascript:alert(1)"]:
             with self.assertRaises(ValueError): source(url)
+
+    def test_notification_official_link_and_terms(self):
+        x=self.offer()
+        x.update(net=400,qualification="Qualifying payroll",fee_waiver="No monthly fee")
+        data={"date":"2026-12-12","offers":[x]}
+        message=notification_messages(data,today=dt.date(2026,12,12))[0]
+        self.assertIn("Apply / details: https://example.org/terms",message)
+        self.assertIn("Qualifying payroll",message)
+        self.assertNotIn("github.com",message)
+        self.assertNotIn("IMPORTED",message)
+    def test_notification_expired_and_long(self):
+        x=self.offer()
+        x.update(net=400,qualification="Q"*1200,fee_waiver="F"*1200,
+                 source_url="https://example.org/"+"a"*1100)
+        data={"date":"2026-12-12","offers":[x.copy() for _ in range(10)]}
+        messages=notification_messages(data,today=dt.date(2026,12,12))
+        self.assertTrue(all(len(m)<=3700 for m in messages))
+        self.assertEqual(sum(m.count(x["source_url"]) for m in messages),10)
+        self.assertEqual(notification_messages(data,expiry=True,today=dt.date(2027,1,2)),[])
+
 if __name__=="__main__": unittest.main()
