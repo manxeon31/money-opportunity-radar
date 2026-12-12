@@ -129,6 +129,15 @@ def report(data):
             lines.append("- "+k.replace("_"," ").title()+": "+md(x[k]))
         lines.append("- Annualized incremental yield: "+(str(x["annualized_pct"])+"%" if x["annualized_pct"] is not None else "N/A"))
     if not data["offers"]: lines+=["","No qualifying offers in this scan."]
+    if data.get("cash_yields"):
+        lines+=["","## Cash Yield Radar","","| Provider / product | Quoted rate | As of | Term |","|---|---|---|---|"]
+        for y in data["cash_yields"]:
+            lines.append(f"| {md(y['provider'])} {md(y['product'])} | {y['rate_pct']:.3f}% {md(y['rate_type'])} | {md(y['as_of'])} | {md(y['term'])} |")
+        for y in data["cash_yields"]:
+            lines+=["","### "+md(y["provider"])+" "+md(y["product"])]
+            for k in ["minimum","liquidity","protection","conditions","tax","source_url","apply_url"]:
+                lines.append("- "+k.replace("_"," ").title()+": "+md(y[k]))
+        lines+=["","Rates use different annualized conventions; Treasury auction rates are historical. Verify current rates and conditions."]
     lines+=["","Coverage gaps: "+md(data["coverage_gaps"]),"","Offers can change; confirm eligibility and terms. Bonuses may be taxable.","","<!-- money-opportunity-radar:"+data["date"]+" -->"]
     return "\n".join(lines)+"\n"
 
@@ -199,6 +208,9 @@ def notify(expiry=False):
     if expiry and not 0<=age<=8:
         telegram("Radar: stale scan. Verify all offers. "+URL+"/actions"); return
     messages=notification_messages(data,expiry)
+    if not expiry:
+        from cash_yields import yield_messages
+        messages+=yield_messages(data,TODAY)
     if not messages:
         print("No deadline alerts today"); return
     for message in messages:
