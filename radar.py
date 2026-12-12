@@ -105,6 +105,15 @@ def scan(benchmark):
         candidates=[x for i,x in enumerate(candidates) if i in approved and source(x["source_url"]) in provenance]
         if not candidates: raise RuntimeError("Audit rejected every candidate")
         notes+=" Audit: "+clean(audit["notes"])
+    previous={}
+    path=ROOT/"data/active.json"
+    if path.exists():
+        old=json.loads(path.read_text(encoding="utf-8"))
+        previous={(x["provider"].casefold(),x["offer"].casefold()):x for x in old["offers"]}
+    compared=["gross","deadline","qualification","fee_waiver","locked_capital","hold_days","eligibility"]
+    for x in candidates:
+        old=previous.get((x["provider"].casefold(),x["offer"].casefold()))
+        x["change"]="NEW" if old is None else ("CHANGED" if any(old.get(k)!=x.get(k) for k in compared) else "UNCHANGED")
     return {"date":str(TODAY),"benchmark_apy_pct":benchmark,"offers":candidates,"coverage_gaps":notes,"status":"AI research with independent web recheck; verify terms yourself"}
 
 def md(s):
@@ -115,7 +124,7 @@ def report(data):
     for x in data["offers"]:
         lines.append(f"| {md(x['provider'])} {md(x['offer'])} | {md(x['category'])} | {x['gross']:,.2f} | {x['net']:,.2f} | {x['locked_capital']:,.0f} | {x['hold_days']} | {md(x['deadline'] or 'Unspecified')} |")
     for x in data["offers"]:
-        lines+=["","## "+md(x["provider"])+" "+md(x["offer"])]
+        lines+=["","## "+md(x["provider"])+" "+md(x["offer"])+" ("+md(x.get("change","IMPORTED"))+")"]
         for k in ["qualification","eligibility","geography","fee_waiver","payout","credit_inquiry","assumptions","source_url"]:
             lines.append("- "+k.replace("_"," ").title()+": "+md(x[k]))
         lines.append("- Annualized incremental yield: "+(str(x["annualized_pct"])+"%" if x["annualized_pct"] is not None else "N/A"))
@@ -151,7 +160,7 @@ def notify(expiry=False):
         if not offers: print("No deadline alerts today"); return
     lines=["Money Opportunity Radar | "+("Deadline alert" if expiry else "Weekly scan"),"Snapshot: "+data["date"]]
     for x in offers:
-        lines.append(f"{x['provider']} {x['offer']}: estimated net USD {x['net']:,.0f}; apply by {x['deadline'] or 'unknown'}")
+        lines.append(f"{x.get('change','IMPORTED')} | {x['provider']} {x['offer']}: estimated net USD {x['net']:,.0f}; apply by {x['deadline'] or 'unknown'}")
     if not offers: lines.append("No qualifying offers.")
     lines+=["Confirm official terms before applying.",URL+"/blob/main/DASHBOARD.md",URL+"/issues"]
     telegram("\n".join(lines))
