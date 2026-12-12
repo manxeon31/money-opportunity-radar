@@ -138,6 +138,14 @@ def report(data):
             for k in ["minimum","liquidity","protection","conditions","tax","source_url","apply_url"]:
                 lines.append("- "+k.replace("_"," ").title()+": "+md(y[k]))
         lines+=["","Rates use different annualized conventions; Treasury auction rates are historical. Verify current rates and conditions."]
+    if data.get("action_queue"):
+        lines+=["","## Weekly Action Queue","","| ID | Priority | Module | Status | Potential | Next check |","|---|---|---|---|---|---|"]
+        for a in data["action_queue"]:
+            lines.append("| "+" | ".join(md(a[k]) for k in ("id","priority","module","status","value","next_check"))+" |")
+        for a in data["action_queue"]:
+            lines+=["","### "+md(a["title"])+" ("+md(a.get("change",""))+")"]
+            for k in ("action","investigate","risk","effort","evidence","as_of","first_seen","deadline","source_url"):
+                lines.append("- "+k.replace("_"," ").title()+": "+md(a.get(k) or "Not specified"))
     lines+=["","Coverage gaps: "+md(data["coverage_gaps"]),"","Offers can change; confirm eligibility and terms. Bonuses may be taxable.","","<!-- money-opportunity-radar:"+data["date"]+" -->"]
     return "\n".join(lines)+"\n"
 
@@ -210,7 +218,8 @@ def notify(expiry=False):
     messages=notification_messages(data,expiry)
     if not expiry:
         from cash_yields import yield_messages
-        messages+=yield_messages(data,TODAY)
+        from action_queue import action_messages
+        messages=action_messages(data,TODAY)+messages+yield_messages(data,TODAY)
     if not messages:
         print("No deadline alerts today"); return
     for message in messages:
