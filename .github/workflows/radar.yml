@@ -1,17 +1,18 @@
 name: Money Opportunity Radar
 on:
+  push:
+    branches: [main]
+    paths: ['data/incoming.json']
   schedule:
-    - cron: '17 9 * * 0'
-      timezone: 'America/Chicago'
-    - cron: '17 8 * * *'
-      timezone: 'America/Chicago'
+    - cron: '17 */3 * * *'
+    - cron: '37 13,14 * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: Operation
+        description: Operation (no paid AI API)
         type: choice
-        options: [telegram-test, dry-run, publish, expiry, pages]
-        default: telegram-test
+        options: [sync, send-current, expiry, pages, telegram-test]
+        default: sync
 permissions:
   contents: read
 concurrency:
@@ -19,88 +20,85 @@ concurrency:
   cancel-in-progress: false
 jobs:
   radar:
-    if: github.ref == 'refs/heads/main' && github.repository == 'manxeon31/money-opportunity-radar' && (github.event_name == 'workflow_dispatch' || vars.RADAR_ENABLED == 'true')
+    if: github.ref == 'refs/heads/main' && github.repository == 'manxeon31/money-opportunity-radar'
     runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.mode.outputs.value }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
-      issues: write
+    outputs:
+      deploy: ${{ steps.commit.outputs.deploy }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Select mode
+      - name: Choose mode
         id: mode
         env:
           EVENT: ${{ github.event_name }}
           SELECTED: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
+          mode=sync
           if [ "$EVENT" = workflow_dispatch ]; then
             mode="$SELECTED"
-          elif [ "$SCHEDULE" = '17 9 * * 0' ]; then
-            mode=publish
-          else
-            mode=expiry
+          elif [ "$SCHEDULE" = '37 13,14 * * *' ]; then
+            if [ "$(TZ=America/Chicago date +%H)" = 08 ]; then mode=expiry; else mode=skip; fi
           fi
           echo "value=$mode" >> "$GITHUB_OUTPUT"
       - name: Offline tests
         run: python3 -m unittest discover -s tests -v
-      - name: Telegram test
-        if: steps.mode.outputs.value == 'telegram-test'
+      - name: Refresh dashboard
+        if: steps.mode.outputs.value == 'sync'
+        run: python3 free_radar.py refresh
+      - name: Commit public dashboard
+        id: commit
+        if: steps.mode.outputs.value == 'sync' || steps.mode.outputs.value == 'pages'
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python3 radar.py test
-      - name: Research and verify
-        if: steps.mode.outputs.value == 'publish' || steps.mode.outputs.value == 'dry-run'
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
-          BENCHMARK_APY: ${{ vars.BENCHMARK_APY }}
           MODE: ${{ steps.mode.outputs.value }}
-        run: |
-          if [ "$MODE" = publish ]; then python3 radar.py scan; else python3 radar.py dry-run; fi
-      - name: Publish dashboard and historical snapshot
-        if: steps.mode.outputs.value == 'publish'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/active.json data/history/ DASHBOARD.md docs/index.html
+          deploy=false
           if ! git diff --cached --quiet; then
-            git commit -m "Update Money Opportunity Radar snapshot"
+            git commit -m "Refresh radar dashboard from research snapshot"
             git push origin HEAD:main
+            deploy=true
           fi
-      - name: Publish dated report if missing
-        if: steps.mode.outputs.value == 'publish'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          day=$(python3 -c 'import json; print(json.load(open("data/active.json"))["date"])')
-          title="[Money Opportunity Radar] $day | Weekly scan"
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" --jq ".[] | select(.title == \"$title\" and (has(\"pull_request\") | not)) | .number")
-          if [ -z "$existing" ]; then
-            gh issue create --title "$title" --body-file DASHBOARD.md
-          fi
-      - name: Send report or expiration alert
-        if: steps.mode.outputs.value == 'publish' || steps.mode.outputs.value == 'expiry'
+          if [ "$MODE" = pages ]; then deploy=true; fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+      - name: Send Telegram
+        if: steps.mode.outputs.value == 'sync' || steps.mode.outputs.value == 'send-current' || steps.mode.outputs.value == 'expiry' || steps.mode.outputs.value == 'telegram-test'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MODE: ${{ steps.mode.outputs.value }}
         run: |
-          if [ "$MODE" = publish ]; then python3 radar.py notify; else python3 radar.py expiry; fi
-      - name: Report failure to Telegram
-        if: failure() && steps.mode.outputs.value != 'telegram-test' && steps.mode.outputs.value != 'dry-run'
+          case "$MODE" in
+            sync) python3 free_radar.py digest ;;
+            send-current) python3 free_radar.py send-current ;;
+            expiry) python3 free_radar.py expiry ;;
+            telegram-test) python3 radar.py test ;;
+          esac
+      - name: Save delivery state
+        if: steps.mode.outputs.value == 'sync' || steps.mode.outputs.value == 'send-current' || steps.mode.outputs.value == 'expiry'
+        run: |
+          if [ -f data/delivery.json ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add data/delivery.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Record radar delivery date"
+              git push origin HEAD:main
+            fi
+          fi
+      - name: Telegram failure notice
+        if: failure() && steps.mode.outputs.value != 'telegram-test'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python3 -c 'from radar import telegram, URL; telegram("Money Opportunity Radar workflow failed. Inspect "+URL+"/actions")'
-
+        run: python3 -c 'from radar import telegram, URL; telegram("Money Opportunity Radar workflow failed. Inspect "+URL+"/actions")'
   dashboard:
     needs: radar
-    if: vars.PAGES_ENABLED == 'true' && (needs.radar.outputs.mode == 'publish' || needs.radar.outputs.mode == 'pages')
+    if: vars.PAGES_ENABLED == 'true' && needs.radar.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
