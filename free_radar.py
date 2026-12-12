@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from radar import ROOT, TODAY, URL, validate, source, persist, notify, FIELDS, telegram
 
+from cash_yields import validate_yields
+
 INCOMING=ROOT/"data/incoming.json"
 ACTIVE=ROOT/"data/active.json"
 STATE=ROOT/"data/delivery.json"
@@ -14,7 +16,7 @@ def load(p):
     return json.loads(p.read_text(encoding="utf-8"))
 
 def prepare(raw, previous, today=TODAY):
-    if set(raw)!={"date","benchmark_apy_pct","offers","coverage_gaps"}:
+    if set(raw) not in ({"date","benchmark_apy_pct","offers","coverage_gaps"},{"date","benchmark_apy_pct","offers","coverage_gaps","cash_yields"}):
         raise ValueError("Incorrect incoming snapshot fields")
     date=dt.date.fromisoformat(raw["date"])
     if not 0<=(today-date).days<=8:
@@ -35,6 +37,7 @@ def prepare(raw, previous, today=TODAY):
         keys=["gross","deadline","locked_capital","hold_days","qualification","fee_waiver","eligibility"]
         x["change"]="NEW" if old is None else ("CHANGED" if any(old.get(k)!=x.get(k) for k in keys) else "UNCHANGED")
     return {"date":raw["date"],"benchmark_apy_pct":benchmark,"offers":offers,
+            "cash_yields":validate_yields(raw.get("cash_yields",[]),date),
             "coverage_gaps":raw["coverage_gaps"][:2000],
             "status":"ChatGPT scheduled web research; GitHub recalculates estimates and validates format, not source content"}
 
