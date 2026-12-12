@@ -149,21 +149,60 @@ def telegram(message):
     if result.get("ok") is not True: raise RuntimeError("Telegram rejected message")
     print("Telegram accepted message")
 
+def notification_messages(data, expiry=False, today=TODAY):
+    """Plain-text Telegram messages with direct official offer links; never truncate a URL."""
+    header = ("Money Opportunity Radar | "+("Deadline alert" if expiry else "Weekly scan")
+              +"\nSnapshot: "+data["date"])
+    footer = "Estimated net before tax; conditional on eligibility and actual fees. Confirm official terms before applying."
+    blocks=[]
+    for x in data["offers"]:
+        if x["deadline"]:
+            days=(dt.date.fromisoformat(x["deadline"])-today).days
+            if days<0 or (expiry and days not in (0,1,3,7,14)):
+                continue
+        elif expiry:
+            continue
+        label=x.get("change","IMPORTED")
+        title=f"{x['provider']} {x['offer']} | USD {x['gross']:,.0f} bonus"
+        if label in ("NEW","CHANGED"): title+=" ["+label+"]"
+        deadline=x["deadline"] or "Not specified"
+        if x["deadline"] and days<=14: deadline+=" ("+str(days)+" days left)"
+        link=x["source_url"]
+        try:
+            source(link)
+            if len(link)>1500 or any(ch.isspace() for ch in link):
+                raise ValueError("Invalid link length or whitespace")
+        except (ValueError,TypeError):
+            link=None
+        blocks.append("\n".join([title, f"Estimated net: USD {x['net']:,.2f}",
+                                 "Qualify: "+clean(x["qualification"])[:350],
+                                 "Apply by: "+deadline,
+                                 "Fees: "+clean(x["fee_waiver"])[:220],
+                                 "Apply / details: "+(link or "Official link unavailable; verify with provider")]))
+    if not blocks:
+        return [] if expiry else [header+"\n\nNo qualifying current offers.\n\n"+footer]
+    messages=[]
+    current=header
+    for block in blocks:
+        candidate=current+"\n\n"+block
+        if len(candidate+"\n\n"+footer)>3700:
+            messages.append(current+"\n\n"+footer)
+            current=header+"\n\n"+block
+        else:
+            current=candidate
+    messages.append(current+"\n\n"+footer)
+    return messages
+
 def notify(expiry=False):
     data=json.loads((ROOT/"data/active.json").read_text(encoding="utf-8"))
     age=(TODAY-dt.date.fromisoformat(data["date"])).days
     if expiry and not 0<=age<=8:
         telegram("Radar: stale scan. Verify all offers. "+URL+"/actions"); return
-    offers=data["offers"]
-    if expiry:
-        offers=[x for x in offers if x["deadline"] and (dt.date.fromisoformat(x["deadline"])-TODAY).days in (0,1,3,7,14)]
-        if not offers: print("No deadline alerts today"); return
-    lines=["Money Opportunity Radar | "+("Deadline alert" if expiry else "Weekly scan"),"Snapshot: "+data["date"]]
-    for x in offers:
-        lines.append(f"{x.get('change','IMPORTED')} | {x['provider']} {x['offer']}: estimated net USD {x['net']:,.0f}; apply by {x['deadline'] or 'unknown'}")
-    if not offers: lines.append("No qualifying offers.")
-    lines+=["Confirm official terms before applying.",URL+"/blob/main/DASHBOARD.md",URL+"/issues"]
-    telegram("\n".join(lines))
+    messages=notification_messages(data,expiry)
+    if not messages:
+        print("No deadline alerts today"); return
+    for message in messages:
+        telegram(message)
 
 def main():
     mode=sys.argv[1] if len(sys.argv)>1 else "dry-run"
