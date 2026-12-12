@@ -1,0 +1,33 @@
+name: Telegram Test
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  send-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send Telegram test message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error, sys
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+          if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", token) or not chat:
+              sys.exit("Missing or invalid Telegram repository secrets")
+          payload = json.dumps({"chat_id": chat, "text": "Money Opportunity Radar: Telegram test successful."}).encode()
+          req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=payload, headers={"Content-Type": "application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+          except urllib.error.HTTPError as e:
+              sys.exit("Telegram API returned HTTP " + str(e.code) + ". Check token, chat ID and bot access.")
+          except Exception:
+              sys.exit("Telegram connection failed.")
+          if result.get("ok") is not True:
+              sys.exit("Telegram did not accept the message.")
+          print("Telegram API accepted the test message. Check your Telegram chat.")
+          PY
