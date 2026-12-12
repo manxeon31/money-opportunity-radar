@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Money Opportunity Radar</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#17273a;background:#f3f6f9}body{max-width:1240px;margin:0 auto;padding:24px}header{background:#142b40;color:white;padding:28px;border-radius:12px}h1{margin:0 0 10px}section{background:white;border:1px solid #dce4eb;border-radius:12px;padding:20px;margin:18px 0}label{display:inline-block;margin:8px 12px 8px 0}input,select,button{font:inherit;padding:8px;border:1px solid #a9b8c5;border-radius:5px}button{cursor:pointer;background:#146b68;color:white}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:10px;border-bottom:1px solid #dce4eb;vertical-align:top}th{background:#e9f0f4}.scroll{overflow-x:auto}.pill{color:#146b68;font-weight:700}.warning{color:#a14b12}.muted{color:#526477}a{color:#146b68}details{max-width:300px}summary{cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}input[type=number]{width:130px}
+</style></head><body><header><h1>Money Opportunity Radar</h1><div>Public offer intelligence · Texas &amp; nationwide</div><p id="stamp"></p></header>
+<section><h2>Active opportunity dashboard</h2><p id="status" class="muted"></p><label>Category <select id="category"><option value="">All</option></select></label><label>Sort <select id="sort"><option value="net">Estimated net</option><option value="deadline">Deadline</option><option value="capital">Capital required</option></select></label><label><input type="checkbox" id="expired"> Include expired</label><div class="scroll"><table><thead><tr><th>Provider / offer</th><th>Gross</th><th>Est. net</th><th>Locked capital</th><th>Deadline</th><th>Qualification / terms</th><th>Local status</th></tr></thead><tbody id="rows"></tbody></table></div><p id="gaps" class="muted"></p><p>Estimates before tax, subject to fees and personal eligibility. Verify the provider's current terms. <a href="https://github.com/manxeon31/money-opportunity-radar/issues">Report archive</a></p></section>
+<section><h2>Profitability calculator</h2><p>Enter hypothetical values. The calculator runs entirely in your browser. No inputs are sent to the repository.</p><div class="grid" id="inputs"></div><p id="result" class="pill"></p></section>
+<section><h2>Personal reward tracker</h2><p>Mark an offer as interested, applied, qualified or paid in the table. Status stays in this browser's local storage; no account details, payments, or login information are required. Browser storage can be cleared or accessible to other users of the same browser profile. Exported statuses are for personal use only.</p><p id="tracking"></p><button id="export">Export local statuses</button> <button id="clear">Clear local statuses</button></section>
+<script id="payload" type="application/json">__RADAR_DATA__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("payload").textContent);
+const el=id=>document.getElementById(id);
+const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(n);
+const day=new Date().toLocaleDateString("en-CA",{timeZone:"America/Chicago"});
+const iso=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const key="money-opportunity-radar-local-v1";
+let tracking={};try{tracking=JSON.parse(localStorage.getItem(key)||"{}")||{}}catch{}
+const idOf=o=>[o.provider,o.offer,o.source_url].join("|");
+function save(){try{localStorage.setItem(key,JSON.stringify(tracking))}catch{el("tracking").textContent="Browser storage unavailable; statuses last only for this session."}}
+function cell(row,text){let t=document.createElement("td");t.textContent=text;row.append(t);return t}
+function count(){const values=Object.values(tracking);el("tracking").textContent=["interested","applied","qualified","paid"].map(s=>s+": "+values.filter(v=>v===s).length).join(" | ")}
+el("stamp").textContent="Research snapshot: "+data.date+" · Benchmark "+data.benchmark_apy_pct+"% APY";
+const age=(Date.parse(iso)-Date.parse(data.date))/86400000;
+el("status").textContent=data.status+(age>8?" | STALE SNAPSHOT: recheck offers":"");
+if(age>8)el("status").className="warning";
+el("gaps").textContent="Coverage gaps: "+data.coverage_gaps;
+for(const c of [...new Set(data.offers.map(o=>o.category))].sort()){let opt=document.createElement("option");opt.value=c;opt.textContent=c;el("category").append(opt)}
+function render(){
+ let rows=data.offers.filter(o=>(!el("category").value||o.category===el("category").value)&&(el("expired").checked||!o.deadline||o.deadline>=iso));
+ rows.sort((a,b)=>el("sort").value==="deadline"?(a.deadline||"9999").localeCompare(b.deadline||"9999"):el("sort").value==="capital"?a.locked_capital-b.locked_capital:b.net-a.net);
+ el("rows").replaceChildren();
+ for(const o of rows){
+  const tr=document.createElement("tr");cell(tr,o.provider+" "+o.offer+" · "+o.category);cell(tr,money(o.gross));cell(tr,money(o.net));cell(tr,money(o.locked_capital)+" / "+o.hold_days+"d");
+  let deadline=cell(tr,o.deadline||"Unspecified");
+  if(o.deadline&&(Date.parse(o.deadline)-Date.parse(iso))/86400000<=14)deadline.className="warning";
+  const terms=cell(tr,o.qualification);const d=document.createElement("details"),s=document.createElement("summary");s.textContent="Terms and source";d.append(s);
+  const p=document.createElement("p");p.textContent=[o.eligibility,o.geography,o.fee_waiver,o.payout,"Inquiry: "+o.credit_inquiry,o.assumptions].join(" · ");d.append(p);
+  try{const u=new URL(o.source_url);if(u.protocol==="https:"&&!u.username&&!u.password){const a=document.createElement("a");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Official offer";d.append(a)}}catch{}terms.append(d);
+  const td=cell(tr,"");const sel=document.createElement("select");
+  for(const val of ["","interested","applied","qualified","paid","skipped"]){const op=document.createElement("option");op.value=val;op.textContent=val||"Untracked";sel.append(op)}
+  sel.value=tracking[idOf(o)]||"";sel.addEventListener("change",()=>{if(sel.value)tracking[idOf(o)]=sel.value;else delete tracking[idOf(o)];save();count()});td.append(sel);el("rows").append(tr)
+ }
+ if(!rows.length){let tr=document.createElement("tr");let td=cell(tr,"No matching offers.");td.colSpan=7;el("rows").append(tr)}
+ count()
+}
+for(const id of ["category","sort","expired"])el(id).addEventListener("change",render);
+const fields=[["gross","Gross reward",400],["fees","Fees",0],["spend","Extra spending",0],["transfer","Transfer costs",0],["lost","Lost rewards",0],["capital","Locked capital",10000],["days","Holding days",90],["benchmark","Cash APY %",data.benchmark_apy_pct],["offer","Offer APY %",0]];
+for(const [id,label,value] of fields){const l=document.createElement("label");l.textContent=label+" ";const n=document.createElement("input");n.id="calc-"+id;n.type="number";n.min=0;n.step="any";n.value=value;n.addEventListener("input",calc);l.append(n);el("inputs").append(l)}
+function calc(){const v=Object.fromEntries(fields.map(([id])=>[id,Number(el("calc-"+id).value)]));if(Object.values(v).some(x=>!Number.isFinite(x)||x<0)){el("result").textContent="Enter nonnegative numbers.";return}const cost=v.capital*(v.benchmark-v.offer)/100*v.days/365;const net=v.gross-v.fees-v.spend-v.transfer-v.lost-cost;const apy=v.capital>0&&v.days>0?((net/v.capital)*365/v.days*100).toFixed(2)+"%":"N/A";el("result").textContent="Opportunity cost: "+money(cost)+" | Incremental net: "+money(net)+" | Annualized incremental return (simple): "+apy}
+el("export").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(tracking,null,2)],{type:"application/json"}));a.download="radar-local-statuses.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+el("clear").onclick=()=>{if(confirm("Clear local reward statuses?")){tracking={};save();render()}};
+render();calc();
+</script></body></html>
