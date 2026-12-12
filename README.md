@@ -1,47 +1,44 @@
 # Money Opportunity Radar
 
-Public US and Texas promotion intelligence. Research, economics, dashboard, GitHub Issues, historical snapshots and Telegram alerts.
+Public US and Texas promotion intelligence: weekly research, economics, dashboard, history, GitHub Issues and Telegram. **No paid API key required for the active workflow.**
 
 ## Open the dashboard
 
-- [Latest Markdown dashboard](DASHBOARD.md) (works immediately in GitHub)
+- [Latest Markdown dashboard](DASHBOARD.md)
 - [Issue archive](https://github.com/manxeon31/money-opportunity-radar/issues)
-- [Interactive dashboard](https://manxeon31.github.io/money-opportunity-radar/) (available only after Pages activation)
+- [Interactive dashboard](https://manxeon31.github.io/money-opportunity-radar/) (requires Pages activation)
 - [Historical snapshots](data/history) and [current JSON](data/active.json)
 
-The browser dashboard filters category and deadlines, sorts by net return/capital/deadline, includes a profitability calculator, and tracks personal status locally in the browser. No tracking data is sent to this public repository; export statuses for your own backup. The initial five-offer snapshot was imported from issue #1; standalone live verification is pending. Its net estimates are illustrative upper bounds.
+The browser dashboard filters categories/deadlines, sorts by net return/capital/deadline, includes a profitability calculator, and tracks personal status locally. The initial five-offer snapshot was imported from issue #1; its net estimates are illustrative upper bounds.
 
-## Activate standalone workflow
+## No-additional-API-cost operation
 
-1. In [Actions secrets](https://github.com/manxeon31/money-opportunity-radar/settings/secrets/actions), create these **repository secrets**:
-   - **OPENAI_API_KEY**: billed OpenAI API project key with Responses and web-search access (ChatGPT subscription does not cover API charges).
-   - **TELEGRAM_BOT_TOKEN**: a token from BotFather; you can reuse an existing bot if desired. Never paste it in chat, issue or commit.
-   - **TELEGRAM_CHAT_ID**: your intended recipient's numeric chat ID (or eligible channel username). Start the bot in Telegram first. Reuse your existing chat ID if it is the same chat.
-2. [Open Actions](https://github.com/manxeon31/money-opportunity-radar/actions), choose **Money Opportunity Radar**, then **Run workflow** on main with mode **telegram-test**. This only sends a test; no OpenAI API key is required. Check that the message reaches your intended Telegram chat.
-3. Run **dry-run** to exercise the paid web research and audit without publishing or sending a report. Read the workflow log. Run **publish** only when ready; it updates the dashboard, publishes the dated issue and sends Telegram.
-4. In [Actions variables](https://github.com/manxeon31/money-opportunity-radar/settings/variables/actions), set **RADAR_ENABLED** to **true** only after successful testing. This enables the scheduled weekly scan (Sunday 9:17 AM Central) and daily deadline checks (8:17 AM Central). Existing ChatGPT scheduling is a separate fallback; pause it once standalone delivery is confirmed to avoid duplicate research.
-5. Optional variables: **OPENAI_MODEL** (defaults to gpt-5-mini; requires web search and structured outputs support); **BENCHMARK_APY** (defaults to illustrative 3.0 percent; set your preferred cash benchmark). Two web-enabled API calls per nonempty scan; each limited to 15 tool calls and 10,000 output tokens. Configure spending alerts and review usage. No paid API calls for Telegram test, expiration check or Pages-only deployment.
-6. To activate the interactive site, open [Pages settings](https://github.com/manxeon31/money-opportunity-radar/settings/pages), select **GitHub Actions** as the publishing source, then set repository variable **PAGES_ENABLED=true**. Run mode **pages** on main. This deploys the current snapshot without calling OpenAI or Telegram. Future successful publishes redeploy it. The Markdown dashboard works regardless of Pages.
+The existing ChatGPT scheduled task is the web research engine. Every Sunday around 9 AM Central it verifies public offers against official provider terms, publishes a dated issue, and writes a structured snapshot to data/incoming.json. Keep that task active.
 
-## Telegram setup details
+GitHub Actions processes the incoming snapshot on push and checks for missed updates every three hours. It validates fields, recalculates economics, saves history, refreshes the dashboard and sends one digest per snapshot date. Telegram expiration checks run around 8:37 AM Central daily; the workflow uses UTC schedules with a local-time guard for DST. No third-party LLM API is called by this workflow. Standard GitHub-hosted runners in this public repository are free under current GitHub billing policy.
 
-If you already have the bot token and chat ID for another project, copy them directly into this repository's Secrets settings from your own secure storage. Repository-level secrets are scoped to their repository; this project does not read secrets from another repository.
+## Test or activate
 
-For a new bot: open [BotFather](https://t.me/BotFather), send /newbot and follow the instructions. Open the new bot's chat and send /start. To obtain your numeric chat ID, use the official Bot API getUpdates method locally; see [Telegram Bot API](https://core.telegram.org/bots/api#getupdates). If you have a running webhook or poller, avoid disrupting that bot and use the existing known ID or a new dedicated bot. Keep tokens out of browser history and terminal logs; do not use a third-party ID service with your token. The Telegram test confirms API acceptance; check the recipient device yourself.
+1. Keep repository secrets **TELEGRAM_BOT_TOKEN** and **TELEGRAM_CHAT_ID** in [Actions secrets](https://github.com/manxeon31/money-opportunity-radar/settings/secrets/actions). The separate [Telegram Test](https://github.com/manxeon31/money-opportunity-radar/actions/workflows/telegram-test.yml) remains available.
+2. Open [Money Opportunity Radar workflow](https://github.com/manxeon31/money-opportunity-radar/actions/workflows/radar.yml) and choose **Run workflow**, branch main.
+   - **send-current**: send a digest from the current snapshot, including its date. Can resend a previous digest.
+   - **sync**: process new incoming data and notify if not already sent; does nothing if no new scan is available.
+   - **expiry**: check today's deadlines.
+   - **pages**: publish the existing website if Pages is enabled.
+   - **telegram-test**: send a simple message.
+3. No OPENAI_API_KEY, GEMINI_API_KEY, or RADAR_ENABLED variable is required. The legacy optional paid scanner in radar.py is not used by the active workflow; do not run its scan or dry-run modes.
+4. Optional website: in [Pages settings](https://github.com/manxeon31/money-opportunity-radar/settings/pages), select GitHub Actions as source. Set repository [variable](https://github.com/manxeon31/money-opportunity-radar/settings/variables/actions) **PAGES_ENABLED=true** and run mode pages. Future successful syncs with changed dashboard data redeploy it.
 
-## Research and calculations
+## Research quality and economics
 
-The scanner discovers checking/savings, brokerage/IRA, cards, government/utility rebates, telecom, legitimate settlements and incremental cashback/referral offers. It favors offers with estimated incremental pre-tax net of at least USD 100, modest effort, short holding periods and low credit impact. The exact official URL must be present in research and independent audit search provenance. Unverifiable candidates are rejected. This is two AI passes, not a human guarantee or comprehensive market coverage. Primary terms may change, and estimates are conditional.
+The research task covers checking/savings, brokerage/IRA, cards, government/utility rebates, telecom, eligible settlements and incremental cashback/referrals. It favors incremental pre-tax net of at least USD 100, low effort and short holding periods. Official source URLs and material conditions must be included; unknowns and source gaps are disclosed. The GitHub bridge validates the format and numerical assumptions but does not independently browse sources or fact-check the AI research. Offers can change or be personalized; confirm terms directly. This is not exhaustive market coverage.
 
-Net = gross reward minus fees, extra spending, transfer costs, lost rewards and simple opportunity cost. Opportunity cost = locked capital × (cash benchmark APY − offer APY) × holding days / 365. Deposit throughput is not locked capital. No annualized yield for zero locked capital. The default benchmark is an assumption, not a live rate quote. Taxes and individual eligibility are excluded. Report coverage gaps, new/changed flags and unknown inquiry status.
+Net = gross reward minus fees, incremental spending, transfer costs, lost rewards and opportunity cost. Opportunity cost = locked capital × (cash benchmark APY − offer APY) / 100 × holding days / 365. Deposit throughput is not locked capital. No annualized yield for zero locked capital. Income taxes and individual eligibility are excluded.
 
-Reports are snapshots, not personalized financial guidance. The workflow publishes public offer information only. Personal reward statuses stay local to the browser. Do not commit private financial data or exported tracker files.
+## Reliability and privacy
 
-## Operation and limitations
-
-- Telegram weekly digest plus deadline notices 14, 7, 3, 1 and 0 days before expiration, based on the most recent snapshot. A stale snapshot triggers a warning, not a verified offer alert.
-- Failure alerts are attempted after workflow failure; if Telegram itself fails, check GitHub Actions. No guarantee of receipt. Scheduled GitHub runs may be delayed or skipped. Public repo schedules may be disabled after 60 days of inactivity.
-- Research errors leave the prior dashboard intact; dated data and dashboard are committed before issue and notification. A same-day rerun can replace that day's data snapshot; issue creation checks exact dated title and skips existing titles. Reruns can resend Telegram. Review GitHub Issues and the dashboard if publication was partially successful.
-- Offline tests: python3 -m unittest discover -s tests -v. These are run in the workflow before any live calls. They are not a full end-to-end verification.
-- No accounts are opened, money moved, or purchases made by this project. No third-party Python packages required.
-- Workflow uses the built-in GitHub token for publishing. Review branch protection, Actions permissions, and Pages settings if runs fail. Never add a token to tracked files.
+- Weekly digest, deadline alerts 14, 7, 3, 1 and 0 days before expiry, and stale-snapshot warnings. Delivery is best effort; a successful Telegram API response does not prove device receipt.
+- GitHub Actions schedules can be delayed or skipped, and public repository schedules may be disabled after 60 days of inactivity. Review Actions logs if a report or digest is missing.
+- Delivery state is stored in data/delivery.json (dates only); retries after a failed state commit can duplicate a message. A new snapshot is accepted only if its date is newer than the active dashboard; same-date corrections require manual review.
+- Public repository: no personal financial information, account details, credentials or individual referral codes. Personal reward statuses remain in the browser. Never commit exported status files.
+- Offline tests run before workflow execution. End-to-end research-to-Telegram sync must still be verified with a fresh scheduled snapshot. No accounts are opened or money moved.
